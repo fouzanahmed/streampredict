@@ -22,7 +22,15 @@ class Tick:
 
 
 def next_price(prev_price: float, volatility: float = 0.002, rng: random.Random | None = None) -> float:
-    """One random-walk step. Volatility is a per-tick fractional std-dev."""
+    """One random-walk step. Volatility is a per-tick fractional std-dev.
+
+    Raises ValueError if prev_price is not positive or volatility is negative
+    (comparisons are written so that NaN is rejected too).
+    """
+    if not prev_price > 0:
+        raise ValueError(f"prev_price must be > 0, got {prev_price!r}")
+    if not volatility >= 0:
+        raise ValueError(f"volatility must be >= 0, got {volatility!r}")
     rng = rng or random
     pct_change = rng.gauss(0, volatility)
     new_price = prev_price * (1 + pct_change)
@@ -38,7 +46,15 @@ def generate_tick(symbol: str, prev_price: float, rng: random.Random | None = No
 
 def generate_stream(symbols: list[str], n_per_symbol: int, start_price: float = 100.0,
                      seed: int | None = None) -> list[Tick]:
-    """Generate n_per_symbol sequential ticks for each symbol (in-order per symbol)."""
+    """Generate n_per_symbol sequential ticks for each symbol (in-order per symbol).
+
+    Raises ValueError for an empty symbols list or a negative n_per_symbol.
+    n_per_symbol=0 is allowed and returns an empty list.
+    """
+    if not symbols:
+        raise ValueError("symbols must be a non-empty list")
+    if n_per_symbol < 0:
+        raise ValueError(f"n_per_symbol must be >= 0, got {n_per_symbol!r}")
     rng = random.Random(seed)
     ticks: list[Tick] = []
     for symbol in symbols:
