@@ -14,11 +14,18 @@ from __future__ import annotations
 import logging
 import os
 import pickle
+import sys
 
 import pandas as pd
 from pyspark.sql import SparkSession
 from pyspark.sql.functions import avg, col, from_json, pandas_udf, stddev, window
 from pyspark.sql.types import DoubleType, LongType, StringType, StructField, StructType
+
+# model/ holds the pyspark-free inference logic shared with the unit tests.
+# The UDF references it by module, so a non-local cluster would also need
+# `--py-files model/inference.py,model/train_model.py` on spark-submit.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "model"))
+from inference import predict_next_return  # noqa: E402
 
 BOOTSTRAP_SERVERS = os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
 TOPIC = os.environ.get("KAFKA_TOPIC", "stock-ticks")
@@ -63,11 +70,7 @@ def build_predict_udf():
 
     @pandas_udf(DoubleType())
     def predict(rolling_mean: pd.Series, rolling_std: pd.Series) -> pd.Series:
-        X = pd.DataFrame({
-            "rolling_mean": rolling_mean,
-            "rolling_std": rolling_std,
-        }).fillna(0.0)
-        return pd.Series(model.predict(X))
+        return predict_next_return(model, rolling_mean, rolling_std)
 
     return predict
 
