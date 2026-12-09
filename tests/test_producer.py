@@ -1,10 +1,79 @@
+import json
 import os
 import random
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "producer"))
 
-from tick_generator import generate_stream, generate_tick, next_price
+from tick_generator import Tick, generate_stream, generate_tick, next_price
+
+
+def _valid_tick_dict():
+    return {"symbol": "AAPL", "price": 101.25, "volume": 42, "timestamp": 1700000000.5}
+
+
+def test_from_dict_json_round_trip_matches_original():
+    # Mirrors producer.py's json.dumps value_serializer and a consumer's json.loads.
+    for tick in generate_stream(["AAPL", "MSFT"], n_per_symbol=25, seed=3):
+        wire = json.dumps(tick.to_dict()).encode("utf-8")
+        restored = Tick.from_dict(json.loads(wire.decode("utf-8")))
+        assert restored == tick
+
+
+def test_from_dict_coerces_numeric_types():
+    raw = {"symbol": "MSFT", "price": "99.5", "volume": "7", "timestamp": 1700000000}
+    tick = Tick.from_dict(raw)
+    assert tick == Tick(symbol="MSFT", price=99.5, volume=7, timestamp=1700000000.0)
+    assert isinstance(tick.price, float)
+    assert isinstance(tick.timestamp, float)
+    assert isinstance(tick.volume, int)
+
+
+def test_from_dict_accepts_whole_number_float_volume():
+    raw = _valid_tick_dict()
+    raw["volume"] = 42.0
+    tick = Tick.from_dict(raw)
+    assert tick.volume == 42 and isinstance(tick.volume, int)
+
+
+@pytest.mark.parametrize("missing", ["symbol", "price", "volume", "timestamp"])
+def test_from_dict_rejects_missing_key(missing):
+    raw = _valid_tick_dict()
+    del raw[missing]
+    with pytest.raises(ValueError, match="missing keys"):
+        Tick.from_dict(raw)
+
+
+def test_from_dict_rejects_extra_key():
+    raw = _valid_tick_dict()
+    raw["exchange"] = "NASDAQ"
+    with pytest.raises(ValueError, match="unexpected keys"):
+        Tick.from_dict(raw)
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [("price", "not-a-number"), ("timestamp", None), ("volume", "lots"), ("volume", 3.7)],
+)
+def test_from_dict_rejects_uncoercible_values(field, value):
+    raw = _valid_tick_dict()
+    raw[field] = value
+    with pytest.raises(ValueError):
+        Tick.from_dict(raw)
+
+
+def test_from_dict_rejects_non_string_symbol():
+    raw = _valid_tick_dict()
+    raw["symbol"] = 123
+    with pytest.raises(ValueError, match="symbol"):
+        Tick.from_dict(raw)
+
+
+def test_from_dict_rejects_non_dict():
+    with pytest.raises(ValueError):
+        Tick.from_dict(["AAPL", 1.0, 1, 1.0])
 
 
 def test_next_price_stays_positive_under_extreme_volatility():
