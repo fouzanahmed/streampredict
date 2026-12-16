@@ -88,6 +88,33 @@ def test_compute_rolling_features_empty_series():
     assert result.empty
 
 
+@pytest.mark.parametrize("window", [1, 0, -3])
+def test_compute_rolling_features_rejects_window_below_two(window):
+    # window=1 would make rolling_std (sample std of one point) all-NaN and
+    # dropna() would silently return an empty frame; window<=0 used to hit
+    # pandas internals errors. Both must fail loudly instead.
+    prices = pd.Series([10.0, 11.0, 12.0, 13.0, 14.0])
+    with pytest.raises(ValueError, match="window must be >= 2"):
+        compute_rolling_features(prices, window=window)
+
+
+@pytest.mark.parametrize("window", [2.5, "3", None, True])
+def test_compute_rolling_features_rejects_non_integer_window(window):
+    prices = pd.Series([10.0, 11.0, 12.0, 13.0, 14.0])
+    with pytest.raises(TypeError, match="window must be an integer"):
+        compute_rolling_features(prices, window=window)
+
+
+def test_compute_rolling_features_minimum_window_two():
+    # window=2 is the smallest valid window and must produce real rows.
+    prices = pd.Series([10.0, 12.0, 14.0, 16.0])
+    result = compute_rolling_features(prices, window=2)
+    assert list(result.index) == [2, 3]
+    assert result.loc[2, "rolling_mean"] == pytest.approx(13.0)
+    assert result.loc[2, "rolling_std"] == pytest.approx(2.0 ** 0.5)
+    assert result.loc[2, "momentum"] == pytest.approx((14.0 - 10.0) / 10.0)
+
+
 def test_add_next_return_label_single_row_is_empty():
     df = pd.DataFrame({"price": [100.0]})
     result = add_next_return_label(df)
