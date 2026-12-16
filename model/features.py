@@ -3,6 +3,8 @@ inference job so both compute features the same way.
 """
 from __future__ import annotations
 
+import numbers
+
 import pandas as pd
 
 
@@ -14,7 +16,15 @@ def compute_rolling_features(prices: pd.Series, window: int = 5) -> pd.DataFrame
         analysis; NOT used by the deployed model -- see note in train_model.py
         on why the streaming job only reproduces rolling_mean/rolling_std)
     Rows before `window` observations are available are dropped (NaN rolling stats).
+
+    `window` must be an integer >= 2: the sample std of a single point is NaN,
+    so window=1 would make every rolling_std NaN and dropna() would silently
+    return an empty frame.
     """
+    if isinstance(window, bool) or not isinstance(window, numbers.Integral):
+        raise TypeError(f"window must be an integer, got {type(window).__name__}")
+    if window < 2:
+        raise ValueError(f"window must be >= 2, got {window}")
     df = pd.DataFrame({"price": prices})
     df["rolling_mean"] = df["price"].rolling(window).mean()
     df["rolling_std"] = df["price"].rolling(window).std()
